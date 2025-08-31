@@ -1,0 +1,85 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>FieldHub Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 0; background:#0b0f14; color:#e6eef8 }
+        header { padding: 12px 16px; background:#101620; position:sticky; top:0; }
+        .ip { opacity:.7; font-size:12px }
+        table { width:100%; border-collapse: collapse; margin-top:8px }
+        th, td { padding:10px 8px; border-bottom:1px solid #253041; font-variant-numeric: tabular-nums }
+        .chip { padding:2px 8px; border-radius: 999px; font-size: 12px; }
+        .ok { background:#12361e; color:#9be29f } .warn{ background:#3a2d12; color:#ffd67a } .alert{ background:#3a1515; color:#ff9b9b }
+        .small { font-size:12px; opacity:.8 }
+        .spark { width:120px; height:24px; }
+    </style>
+</head>
+<body>
+<header>
+    <div><strong>FieldHub</strong> — Live Vitals</div>
+    <div class="ip" id="ip">listening…</div>
+</header>
+<main style="padding: 0 12px 24px;">
+    <table id="tbl">
+        <thead>
+        <tr><th>Patient</th><th>BP (sys/dia)</th><th>Pulse</th><th>Status</th><th>Time</th><th>Trend</th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</main>
+
+<script>
+    const rows = new Map(); // personId -> state {measurements:[], tr:HTMLElement}
+    function fmtTime(ts){ const d=new Date(ts); return d.toISOString().replace('T',' ').slice(0,19) + 'Z' }
+    function statusChip(level){
+      if (level>=2) return '<span class="chip alert">ALERT</span>';
+      if (level>=1) return '<span class="chip warn">WATCH</span>';
+      return '<span class="chip ok">OK</span>';
+    }
+    function computeStatus(sys,dia){
+      if (sys<90 || dia<60) return 2; if (sys<100 || dia<70) return 1; return 0;
+    }
+    function svgSpark(values, min=40, max=160){
+      if(values.length<2) return '';
+      const w=120, h=24, n=values.length, step=w/(n-1);
+      let path='';
+      for(let i=0;i<n;i++){
+        const v=values[i];
+        const y = h - ((v-min)/(max-min))*h;
+        const x = i*step;
+        path += (i? ' L':'M')+x.toFixed(1)+' '+y.toFixed(1);
+      }
+      return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+        <path d="${path}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
+    }
+
+    window.onNativeReading = (m) => {
+      const id = m.personId;
+      if (!rows.has(id)) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td><strong>${id}</strong></td>
+          <td class="bp"></td><td class="pulse"></td><td class="status"></td><td class="time small"></td><td class="trend"></td>`;
+        document.querySelector('#tbl tbody').appendChild(tr);
+        rows.set(id, { measurements: [], tr });
+      }
+      const st = rows.get(id);
+      st.measurements.push(m);
+      st.measurements = st.measurements.slice(-40); // keep last 40
+      const last = m;
+      const tr = st.tr;
+      tr.querySelector('.bp').textContent = `${last.sys}/${last.dia}`;
+      tr.querySelector('.pulse').textContent = `${last.pulse}`;
+      const level = computeStatus(last.sys,last.dia);
+      tr.querySelector('.status').innerHTML = statusChip(level);
+      tr.querySelector('.time').textContent = fmtTime(last.tsUtc);
+      const sysSeries = st.measurements.map(x=>x.sys);
+      tr.querySelector('.trend').innerHTML = svgSpark(sysSeries);
+    };
+
+    // The app injects our listening address here:
+    window.setListeningAddress = (s) => { document.getElementById('ip').textContent = s; };
+</script>
+</body>
+</html>
